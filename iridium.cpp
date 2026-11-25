@@ -21,6 +21,7 @@ extern "C" {
 #include <memory>
 #include <set>
 #include <string>
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -1617,17 +1618,17 @@ void lowerToStack(JSContext *ctx, vector<BCInstruction> &instructions,
     return pushOP(ctx, instructions, OP_drop);
   } else if (isTag(rval, "JSObject")) {
     pushOP(ctx, instructions, OP_object);
-  } else if (isTag(rval, "PoolBinding")) {
-    uint32_t poolOffset = getFlagNumber(rval, "REFIDX");
+  } else if (isTag(rval, "LambdaRef")) {
+    IridiumSEXP *lambdaSEXP = rval->args[0];
+    ensureTag(lambdaSEXP, "Lambda");
+    uint32_t poolOffset = getFlagNumber(lambdaSEXP, "REFIDX");
     pushOP32(ctx, instructions, OP_fclosure, poolOffset);
     instructions.back().lambdaPoolReference = true;
 
     // if set name is true, set the name
-    IridiumSEXP *lambdaSEXP = rval->args[0];
-    ensureTag(lambdaSEXP, "Lambda");
-    if (getFlagBoolean(lambdaSEXP, "SETNAME") &&
-        getFlagBoolean(lambdaSEXP, "CNAME") == false) {
-      auto nn = getFlagString(lambdaSEXP, "NAME");
+    if (getFlagBoolean(rval, "SETNAME") &&
+        getFlagBoolean(rval, "CNAME") == false) {
+      auto nn = getFlagString(rval, "NAME");
       JSAtom lName = JS_NewAtom(ctx, nn);
       pushOP32(ctx, instructions, OP_set_name, lName);
     }
@@ -1643,7 +1644,10 @@ void lowerToStack(JSContext *ctx, vector<BCInstruction> &instructions,
     // Instead of creating a closure, we push the constructor bytecode directly
     // onto the stack
     {
-      IridiumSEXP *constructorClosure = rval->args[0];
+      IridiumSEXP *constructorRef = rval->args[0];
+      ensureTag(constructorRef, "LambdaRef");
+      IridiumSEXP *constructorClosure = constructorRef->args[0];
+      ensureTag(constructorClosure, "Lambda");
       uint32_t poolOffset = getFlagNumber(constructorClosure, "REFIDX");
       pushOP32(ctx, instructions, OP_push_const, poolOffset);
       instructions.back().lambdaPoolReference = true;
@@ -3735,6 +3739,13 @@ JSValue generateBytecode(JSContext *ctx, IridiumSEXP *node) {
 
   assert(topLevelModuleIdx >= 0);
 
+  std::unordered_map<int, JSValue> closureByCIDX;
+  for (int i = 0; i < numModules; i++) {
+    IridiumSEXP *bbContainer = file->args[moduleMetaEntries + i];
+    ensureTag(bbContainer, "BBContainer");
+    closureByCIDX[getFlagNumber(bbContainer, "ClosIDX")] = moduleList[i];
+  }
+
   // Fill CPool with closures (same as before)
   for (int i = 0; i < numModules; i++) {
     IridiumSEXP *bbContainer = file->args[moduleMetaEntries + i];
@@ -3752,31 +3763,24 @@ JSValue generateBytecode(JSContext *ctx, IridiumSEXP *node) {
     int poolStartIdx = targetClosurePtr->cpool_count - lambdasList->numArgs;
 
     for (int j = 0; j < lambdasList->numArgs; j++) {
-      IridiumSEXP *poolBinding = lambdasList->args[j];
-      ensureTag(poolBinding, "PoolBinding");
-
-      IridiumSEXP *lambdaSEXP = poolBinding->args[0];
+      IridiumSEXP *lambdaSEXP = lambdasList->args[j];
       ensureTag(lambdaSEXP, "Lambda");
 
-      // StartBBIDX of Closure that is needed
-      int targetStartBBIDX = getFlagNumber(lambdaSEXP, "StartBBIDX");
-
-      // Find the location of the target closure
-      JSValue res;
-      bool found = false;
-      for (int k = 0; k < numModules; k++) {
-        IridiumSEXP *bbContainer = file->args[moduleMetaEntries + k];
-        ensureTag(bbContainer, "BBContainer");
-        int closureStartBBIDX = getFlagNumber(bbContainer, "StartBBIDX");
-        if (closureStartBBIDX == targetStartBBIDX) {
-          res = moduleList[k];
-          found = true;
-        }
+      int refIDX = getFlagNumber(lambdaSEXP, "REFIDX");
+      int slot = poolStartIdx + refIDX;
+      if (slot < poolStartIdx || slot >= targetClosurePtr->cpool_count) {
+        fprintf(stderr,
+                "[Iridium] Closure slot out of range: REFIDX %d of %d in '%s'\n",
+                refIDX, lambdasList->numArgs,
+                getFlagString(bbContainer, "NAME"));
+        exit(1);
       }
-      assert(found);
+
+      auto target = closureByCIDX.find(getFlagNumber(lambdaSEXP, "ClosIDX"));
+      assert(target != closureByCIDX.end());
 
       // Patch cpool to point to this closures
-      targetClosurePtr->cpool[poolStartIdx + j] = res;
+      targetClosurePtr->cpool[slot] = target->second;
     }
   }
 
