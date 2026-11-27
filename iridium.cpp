@@ -2048,7 +2048,7 @@ void peepholeOptimizeStackOPS(
 
 void handleGWrite(JSContext *ctx, vector<BCInstruction> &instructions,
                   IridiumSEXP *currStmt, bool skipRVAL = false) {
-  // "INIT", "SAFE", "DECLVAR", "DECLFUN"
+  // "INIT", "DECLVAR", "DECLFUN"
   bool INIT = hasFlag(currStmt, "INIT");
   bool DECLVAR = hasFlag(currStmt, "DECLVAR");
   bool DECLFUN = hasFlag(currStmt, "DECLFUN");
@@ -2103,8 +2103,7 @@ void handleGWrite(JSContext *ctx, vector<BCInstruction> &instructions,
 
 void handleLWrite(JSContext *ctx, vector<BCInstruction> &instructions,
                   IridiumSEXP *currStmt, bool skipRVAL = false) {
-  // "SAFE", "THISINIT"
-  bool SAFE = hasFlag(currStmt, "SAFE");
+  // "THISINIT"
   bool THISINIT = hasFlag(currStmt, "THISINIT");
 
   IridiumSEXP *loc = currStmt->args[0];
@@ -2146,34 +2145,29 @@ void handleLWrite(JSContext *ctx, vector<BCInstruction> &instructions,
     return pushOP16(ctx, instructions, OP_put_loc_check_init, refIDX);
   }
 
-  if (SAFE) {
-    // === SPECIALIZATION ===
-    switch (refIDX) {
-    case 0:
-      return pushOP(ctx, instructions, OP_put_loc0);
-    case 1:
-      return pushOP(ctx, instructions, OP_put_loc1);
-    case 2:
-      return pushOP(ctx, instructions, OP_put_loc2);
-    case 3:
-      return pushOP(ctx, instructions, OP_put_loc3);
-    default: {
-      if (refIDX < 256) {
-        return pushOP8(ctx, instructions, OP_put_loc8, refIDX);
-      } else {
-        return pushOP16(ctx, instructions, OP_put_loc, refIDX);
-      }
+  // === SPECIALIZATION ===
+  switch (refIDX) {
+  case 0:
+    return pushOP(ctx, instructions, OP_put_loc0);
+  case 1:
+    return pushOP(ctx, instructions, OP_put_loc1);
+  case 2:
+    return pushOP(ctx, instructions, OP_put_loc2);
+  case 3:
+    return pushOP(ctx, instructions, OP_put_loc3);
+  default: {
+    if (refIDX < 256) {
+      return pushOP8(ctx, instructions, OP_put_loc8, refIDX);
+    } else {
+      return pushOP16(ctx, instructions, OP_put_loc, refIDX);
     }
-    }
-  } else {
-    return pushOP16(ctx, instructions, OP_put_loc_check, refIDX);
+  }
   }
 }
 
 void handleRMWrite(JSContext *ctx, vector<BCInstruction> &instructions,
                    IridiumSEXP *currStmt, bool skipRVAL = false) {
-  // "SAFE", "THISINIT"
-  bool SAFE = hasFlag(currStmt, "SAFE");
+  // "THISINIT"
   bool THISINIT = hasFlag(currStmt, "THISINIT");
 
   IridiumSEXP *loc = currStmt->args[0];
@@ -2188,26 +2182,18 @@ void handleRMWrite(JSContext *ctx, vector<BCInstruction> &instructions,
     return pushOP16(ctx, instructions, OP_put_var_ref_check_init, refIDX);
   }
 
-  if (SAFE) {
-    switch (refIDX) {
-    case 0:
-      return pushOP(ctx, instructions, OP_put_var_ref0);
-      break;
-    case 1:
-      return pushOP(ctx, instructions, OP_put_var_ref1);
-      break;
-    case 2:
-      return pushOP(ctx, instructions, OP_put_var_ref2);
-      break;
-    case 3:
-      return pushOP(ctx, instructions, OP_put_var_ref3);
-      break;
-    }
-
-    return pushOP16(ctx, instructions, OP_put_var_ref, refIDX);
-  } else {
-    return pushOP16(ctx, instructions, OP_put_var_ref_check, refIDX);
+  switch (refIDX) {
+  case 0:
+    return pushOP(ctx, instructions, OP_put_var_ref0);
+  case 1:
+    return pushOP(ctx, instructions, OP_put_var_ref1);
+  case 2:
+    return pushOP(ctx, instructions, OP_put_var_ref2);
+  case 3:
+    return pushOP(ctx, instructions, OP_put_var_ref3);
   }
+
+  return pushOP16(ctx, instructions, OP_put_var_ref, refIDX);
 }
 
 void handleIriStmt(JSContext *ctx, vector<BCInstruction> &instructions,
