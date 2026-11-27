@@ -2103,8 +2103,7 @@ void handleGWrite(JSContext *ctx, vector<BCInstruction> &instructions,
 
 void handleLWrite(JSContext *ctx, vector<BCInstruction> &instructions,
                   IridiumSEXP *currStmt, bool skipRVAL = false) {
-  // "INIT", "SAFE", "THISINIT"
-  bool INIT = hasFlag(currStmt, "INIT");
+  // "SAFE", "THISINIT"
   bool SAFE = hasFlag(currStmt, "SAFE");
   bool THISINIT = hasFlag(currStmt, "THISINIT");
 
@@ -2143,11 +2142,11 @@ void handleLWrite(JSContext *ctx, vector<BCInstruction> &instructions,
     exit(1);
   }
 
-  if (THISINIT && !INIT) {
+  if (THISINIT) {
     return pushOP16(ctx, instructions, OP_put_loc_check_init, refIDX);
   }
 
-  if (SAFE || INIT) {
+  if (SAFE) {
     // === SPECIALIZATION ===
     switch (refIDX) {
     case 0:
@@ -2173,8 +2172,7 @@ void handleLWrite(JSContext *ctx, vector<BCInstruction> &instructions,
 
 void handleRMWrite(JSContext *ctx, vector<BCInstruction> &instructions,
                    IridiumSEXP *currStmt, bool skipRVAL = false) {
-  // "INIT", "SAFE", "THISINIT"
-  bool INIT = hasFlag(currStmt, "INIT");
+  // "SAFE", "THISINIT"
   bool SAFE = hasFlag(currStmt, "SAFE");
   bool THISINIT = hasFlag(currStmt, "THISINIT");
 
@@ -2190,7 +2188,7 @@ void handleRMWrite(JSContext *ctx, vector<BCInstruction> &instructions,
     return pushOP16(ctx, instructions, OP_put_var_ref_check_init, refIDX);
   }
 
-  if (SAFE || INIT) {
+  if (SAFE) {
     switch (refIDX) {
     case 0:
       return pushOP(ctx, instructions, OP_put_var_ref0);
