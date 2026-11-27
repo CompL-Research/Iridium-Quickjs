@@ -716,155 +716,6 @@ int parse_arg_index(const char *str) {
 
 // ============== Misc ============== //
 
-void storeWhatevesOnTheStack(JSContext *ctx, IridiumSEXP *loc,
-                             vector<BCInstruction> &instructions, bool safe,
-                             bool thisInit, bool isStrict,
-                             bool saveResToStack) {
-  if (saveResToStack)
-    pushOP(ctx, instructions, OP_dup);
-
-  // is lval global?
-  if (isTag(loc, "GlobalBinding")) {
-    char *name = getFlagString(loc, "NAME");
-
-    if (safe) {
-      pushOP32(ctx, instructions, OP_put_var_init, JS_NewAtom(ctx, name));
-    } else if (isStrict) {
-      pushOP32(ctx, instructions, OP_check_var, JS_NewAtom(ctx, name));
-      pushOP(ctx, instructions, OP_swap);
-      pushOP32(ctx, instructions, OP_put_var_strict, JS_NewAtom(ctx, name));
-    } else {
-      pushOP32(ctx, instructions, OP_put_var, JS_NewAtom(ctx, name));
-    }
-  } else {
-    if (isTag(loc, "RemoteEnvBinding")) {
-
-      if (!safe) {
-        // Unsafe writes const results in error...
-        IridiumSEXP *next = loc->args[0];
-
-        while (isTag(next, "RemoteEnvBinding")) {
-          next = next->args[0];
-        }
-
-        ensureTag(next, "EnvBinding");
-
-        if (hasFlag(next, "JSCONST") && !thisInit) {
-          pushOP(ctx, instructions, OP_drop);
-          // A function's own name binding is immutable in strict code only; the
-          // value is discarded and the write ignored when it came from sloppy
-          // code (the Forge marks such bindings SLOPPYCONST).
-          if (!hasFlag(next, "SLOPPYCONST"))
-            pushOP32Flags(ctx, instructions, OP_throw_error,
-                          JS_NewAtom(ctx, getFlagString(next, "NAME")), 0);
-          return;
-        }
-      }
-
-      int refIDX = getFlagNumber(loc, "REFIDX");
-
-      // === SPECIALIZATION ===
-      if (thisInit)
-        return pushOP16(ctx, instructions, OP_put_var_ref_check_init, refIDX);
-
-      if (!safe)
-        return pushOP16(ctx, instructions, OP_put_var_ref_check, refIDX);
-
-      switch (refIDX) {
-      case 0:
-        return pushOP(ctx, instructions, OP_put_var_ref0);
-        break;
-      case 1:
-        return pushOP(ctx, instructions, OP_put_var_ref1);
-        break;
-      case 2:
-        return pushOP(ctx, instructions, OP_put_var_ref2);
-        break;
-      case 3:
-        return pushOP(ctx, instructions, OP_put_var_ref3);
-        break;
-      }
-
-      return pushOP16(ctx, instructions, OP_put_var_ref, refIDX);
-    } else if (isTag(loc, "EnvBinding")) {
-
-      if (hasFlag(loc, "JSARG")) {
-        int argIdx = getFlagNumber(loc, "REFIDX");
-        assert(argIdx > -1);
-
-        // === SPECIALIZATION ===
-        switch (argIdx) {
-        case 0:
-          return pushOP(ctx, instructions, OP_put_arg0);
-          break;
-        case 1:
-          return pushOP(ctx, instructions, OP_put_arg1);
-          break;
-        case 2:
-          return pushOP(ctx, instructions, OP_put_arg2);
-          break;
-        case 3:
-          return pushOP(ctx, instructions, OP_put_arg3);
-          break;
-        default:
-          return pushOP16(ctx, instructions, OP_put_arg, argIdx);
-        }
-      } else if (hasFlag(loc, "JSRESTARG")) {
-        fprintf(stderr, "TODO: handle stores to JSRESTARG");
-        exit(1);
-      }
-
-      if (!safe) {
-        if (hasFlag(loc, "JSCONST") && !thisInit) {
-          pushOP(ctx, instructions, OP_drop);
-          // A function's own name binding is immutable in strict code only; the
-          // value is discarded and the write ignored when it came from sloppy
-          // code (the Forge marks such bindings SLOPPYCONST).
-          if (!hasFlag(loc, "SLOPPYCONST"))
-            pushOP32Flags(ctx, instructions, OP_throw_error,
-                          JS_NewAtom(ctx, getFlagString(loc, "NAME")), 0);
-          return;
-        }
-      }
-
-      int refIdx = getFlagNumber(loc, "REFIDX");
-      if (thisInit) {
-        pushOP16(ctx, instructions, OP_put_loc_check_init, refIdx);
-      } else if (safe) {
-        // === SPECIALIZATION ===
-        switch (refIdx) {
-        case 0:
-          pushOP(ctx, instructions, OP_put_loc0);
-          break;
-        case 1:
-          pushOP(ctx, instructions, OP_put_loc1);
-          break;
-        case 2:
-          pushOP(ctx, instructions, OP_put_loc2);
-          break;
-        case 3:
-          pushOP(ctx, instructions, OP_put_loc3);
-          break;
-        default: {
-          if (refIdx < 256) {
-            pushOP8(ctx, instructions, OP_put_loc8, refIdx);
-          } else {
-            pushOP16(ctx, instructions, OP_put_loc, refIdx);
-          }
-          break;
-        }
-        }
-      } else {
-        pushOP16(ctx, instructions, OP_put_loc_check, refIdx);
-      }
-    } else {
-      fprintf(stderr, "TODO: store on stack, unhandled loc kind!!");
-      exit(1);
-    }
-  }
-  return;
-}
-
 // Gemini 2.5 pro, got it right, maybe...
 void keepNDropM(JSContext *ctx, vector<BCInstruction> &instructions, int N,
                 int M) {
@@ -2296,17 +2147,6 @@ void handleLWrite(JSContext *ctx, vector<BCInstruction> &instructions,
     return pushOP16(ctx, instructions, OP_put_loc_check_init, refIDX);
   }
 
-  if (!INIT && hasFlag(loc, "JSCONST")) {
-    pushOP(ctx, instructions, OP_drop);
-    // A function's own name binding is immutable in strict code only; the value
-    // is discarded and the write ignored when the binding came from sloppy code
-    // (the Forge pass that creates it marks it SLOPPYCONST).
-    if (hasFlag(loc, "SLOPPYCONST"))
-      return;
-    return pushOP32Flags(ctx, instructions, OP_throw_error,
-                         JS_NewAtom(ctx, getFlagString(loc, "NAME")), 0);
-  }
-
   if (SAFE || INIT) {
     // === SPECIALIZATION ===
     switch (refIDX) {
@@ -2342,33 +2182,12 @@ void handleRMWrite(JSContext *ctx, vector<BCInstruction> &instructions,
   ensureTag(loc, "RemoteEnvBinding");
   int refIDX = getFlagNumber(loc, "REFIDX");
   IridiumSEXP *rval = currStmt->args[1];
-  IridiumSEXP *resolvedBinding;
-  {
-    resolvedBinding = loc->args[0];
-    while (isTag(resolvedBinding, "RemoteEnvBinding")) {
-      resolvedBinding = resolvedBinding->args[0];
-    }
-
-    ensureTag(resolvedBinding, "EnvBinding");
-  }
 
   if (skipRVAL == false)
     lowerToStack(ctx, instructions, rval);
 
   if (THISINIT) {
     return pushOP16(ctx, instructions, OP_put_var_ref_check_init, refIDX);
-  }
-
-  if (!INIT && hasFlag(resolvedBinding, "JSCONST")) {
-    pushOP(ctx, instructions, OP_drop);
-    // A function's own name binding is immutable in strict code only; the value
-    // is discarded and the write ignored when it came from sloppy code (the
-    // Forge marks such bindings SLOPPYCONST).
-    if (!hasFlag(resolvedBinding, "SLOPPYCONST"))
-      return pushOP32Flags(
-          ctx, instructions, OP_throw_error,
-          JS_NewAtom(ctx, getFlagString(resolvedBinding, "NAME")), 0);
-    return;
   }
 
   if (SAFE || INIT) {
