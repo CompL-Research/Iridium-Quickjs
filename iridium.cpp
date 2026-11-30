@@ -1300,6 +1300,11 @@ void lowerToStack(JSContext *ctx, vector<BCInstruction> &instructions,
     lowerToStack(ctx, instructions, rval->args[0]);
     pushOP(ctx, instructions, OP_post_inc);
     return pushOP(ctx, instructions, OP_drop);
+  } else if (isTag(rval, "ToPropertyKey")) {
+    // ToPropertyKey(value): observable, the converted value is left on the
+    // stack for the write that owns this conversion.
+    lowerToStack(ctx, instructions, rval->args[0]);
+    return pushOP(ctx, instructions, OP_to_propkey);
   } else if (isTag(rval, "Binop") || isTag(rval, "JSBinop")) {
     char *op = getFlagString(rval, "OP");
     if (strcmp(op, "+") == 0) {
@@ -2199,27 +2204,6 @@ void handleRMWrite(JSContext *ctx, vector<BCInstruction> &instructions,
 void handleIriStmt(JSContext *ctx, vector<BCInstruction> &instructions,
                    IridiumSEXP *currStmt) {
 
-  if (isTag(currStmt, "PropKeyCheck")) {
-    // ToPropertyKey(binding), observable, converted value stored back
-    IridiumSEXP *loc = currStmt->args[0];
-    lowerToStack(ctx, instructions, currStmt->args[0]);
-    pushOP(ctx, instructions, OP_to_propkey);
-    if (isTag(loc, "EnvBinding")) {
-      if (hasFlag(loc, "JSARG")) {
-        int refIdx = getFlagNumber(loc, "REFIDX");
-        assert(refIdx > -1);
-        return pushOP16(ctx, instructions, OP_put_arg, refIdx);
-      }
-      return pushOP16(ctx, instructions, OP_put_loc_check,
-                      getFlagNumber(loc, "REFIDX"));
-    } else if (isTag(loc, "RemoteEnvBinding")) {
-      return pushOP16(ctx, instructions, OP_put_var_ref_check,
-                      getFlagNumber(loc, "REFIDX"));
-    }
-    fprintf(stderr, "TODO: PropKeyCheck store, unhandled loc kind!!\n");
-    exit(1);
-  }
-
   // New AMP nodes
   if (isTag(currStmt, "EnvRead") || isTag(currStmt, "FieldRead") ||
       isTag(currStmt, "CallSite") || isTag(currStmt, "Apply") ||
@@ -2236,7 +2220,8 @@ void handleIriStmt(JSContext *ctx, vector<BCInstruction> &instructions,
       isTag(currStmt, "UNOPDelMemberExpr") || isTag(currStmt, "UNOPDelVar") ||
       isTag(currStmt, "Await") ||
       isTag(currStmt, "JSIDOP") || isTag(currStmt, "DCTRRet") ||
-      isTag(currStmt, "ToNumeric") || isTag(currStmt, "JSGetPrototypeOf")
+      isTag(currStmt, "ToNumeric") || isTag(currStmt, "ToPropertyKey") ||
+      isTag(currStmt, "JSGetPrototypeOf")
 
       || isTag(currStmt, "JSTemplate")) {
     lowerToStack(ctx, instructions, currStmt);
